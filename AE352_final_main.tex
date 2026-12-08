@@ -1,0 +1,382 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,tabularx,array}
+\usepackage{setspace,tikz,microtype,caption}
+\usepackage[hidelinks]{hyperref}
+\singlespacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{8pt}
+\setlength{\intextsep}{6pt}
+\captionsetup{skip=4pt,hypcap=false}
+\setlength{\abovedisplayskip}{7pt}
+\setlength{\belowdisplayskip}{7pt}
+\setlength{\abovedisplayshortskip}{4pt}
+\setlength{\belowdisplayshortskip}{4pt}
+\setlength{\jot}{2pt}
+\raggedbottom
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\figfile}[2]{\IfFileExists{#1}{\includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}}{\fbox{\parbox[c][#2][c]{0.88\linewidth}{\centering Missing figure:\\ \texttt{\detokenize{#1}}}}}}
+\newcommand{\pending}{\textit{Pending verification}}
+% Final nonlinear simulation results; mass properties and endurance remain engineering estimates.
+\title{AE 352 -- Drone Project\\\large Team 03: Critical Design Review}
+\author{Ahmed Khan, Collin Parkin, Ryan Lim, Sidhant Jha}
+\date{December 2026}
+\begin{document}
+\maketitle
+\section{Introduction}
+\label{sec:introduction}
+Quadcopters generate lift and control their motion through four independently driven propellers. Differences in rotor speed produce both translational forces and rotational moments, allowing a vehicle to hover, translate and change its attitude. The goal of this project is to develop a digital twin of a four-axis symmetric quadcopter that captures center-of-mass translation and rigid-body rotation.
+
+The model has six degrees of freedom (DOF) and twelve states. Position is expressed in an inertial frame, while translational velocity, angular velocity, thrust and torque are expressed in the body frame. The four rotor speeds are the control inputs. A nonlinear rigid-body model is derived and linearized about hover to design a Linear--Quadratic Regulator (LQR). Commercially available components provide the basis for the physical design.
+
+The engineering requirements are to model six DOF with gravity and four-rotor lift (ER1), control the vehicle through the four rotor speeds as determined by motor torques (ER2), complete the maneuvers without exhausting the battery (ER3), and select realistic physical parameters for a drone with a mass between 0.1 and 10 kg (ER4).
+
+Three performance goals are considered: (1) hover 1 m above ground for at least 120 s; (2) fly a circle of radius 2 m at 1 m altitude and 0.5 m/s for at least 60 s; and (3) take off to 1 m, travel 5 m at an average speed of 1 m/s, stop and hover, yaw $90^\circ$ left, travel another 5 m, stop and land vertically at no more than 0.01 m/s. Position, attitude, rotor commands and estimated energy consumption are used to evaluate performance.
+
+All three tests use the full nonlinear plant with the hover-designed LQR, heading-dependent tracking errors, and bounded rotor commands. The results are numerical predictions for a nominal design, not physical flight measurements.
+
+\textbf{Code repository:} \url{https://github.com/AhmedKhan04/AE352-Drone-Project}
+
+\clearpage
+% MATHEMATICAL MODEL: target 2--5 pages, Sections 2--5.
+\section{Reference Frames}
+\label{sec:reference_frames}
+The inertial frame $I$ is fixed, with $z_I$ upward and its origin on the ground. The body frame $B$ is attached to the vehicle center of mass (CoM), with $z_B$ pointing in the direction of rotor thrust. The frames are initially aligned. Roll, pitch and yaw are denoted by $\theta,\phi,\gamma$, respectively, using the 3--2--1 yaw--pitch--roll convention.
+\begin{center}
+\begin{tikzpicture}[scale=0.83,>=stealth]
+\coordinate (O) at (-3.3,0); \coordinate (C) at (2.1,0);
+\draw[->,thick] (O)--++(1.5,0) node[right]{$x_I$};
+\draw[->,thick] (O)--++(0,1.5) node[above]{$y_I$};
+\node[below] at (O) {$\odot\,z_I$};
+\node at (-3.3,-1.65){Inertial frame $I$};
+\foreach \a/\n in {45/1,135/2,225/3,315/4}{
+  \draw[thick] (C)--++(\a:1.65) coordinate (M\n);
+  \draw (M\n) circle (0.16);
+  \node at ([shift={(\a:0.36)}]M\n) {$M_\n$};}
+\draw[->,thick] (C)--++(1.65,0) node[right]{$x_B$};
+\draw[->,thick] (C)--++(0,1.65) node[above]{$y_B$};
+\fill (C) circle (0.06); \node[below] at (C) {$\odot\,z_B$};
+\node at (2.1,-1.85){Body frame $B$};
+\end{tikzpicture}
+\captionof{figure}{Inertial and body frames and motor numbering (top view).}
+\label{fig:diagram}
+\end{center}
+\section{Thrust and Actuation Model}
+\label{sec:thurst_model}
+Let $N_i$ be the commanded speed of rotor $i$ in RPM and $n_i=N_i/60$ its speed in revolutions per second. The thrust and magnitude of aerodynamic reaction torque are
+\begin{equation}
+T_i=C_T\rho n_i^2D^4,\qquad Q_i=C_Q\rho n_i^2D^5=k_qDT_i,\qquad k_q=C_Q/C_T.
+\label{eq:prop}
+\end{equation}
+Here $C_T$ and $C_Q$ are dimensionless coefficients, $\rho$ is air density, and $D=0.254$ m is the diameter of a 10-inch propeller. Propeller performance data for a comparable 10$\times$4.5 propeller were used to estimate the coefficients \cite{apcprop}; these are not measured coefficients of the installed propellers. Motors 1 and 3 rotate clockwise, and 2 and 4 counterclockwise, viewed from $+z_B$. Their reaction torques therefore have alternating signs.
+
+In a physical motor, the net accelerating torque satisfies $J_{r,i}\dot\Omega_i=\tau_{m,i}-Q_i$, where $J_{r,i}$ is rotor assembly inertia, $\Omega_i=2\pi n_i$ and $\tau_{m,i}$ is motor shaft torque. The present model assumes ideal speed tracking and does not resolve spin-up dynamics, consistent with the project's instantaneous-control approximation. The steady shaft load is $Q_i$; transient motor torque is not independently verified. Air drag, ground effect and rotor gyroscopic moments are neglected. The static-coefficient approximation is reasonable for a preliminary low-speed model, but does not capture all inflow effects.
+
+\clearpage
+\section{Equations of Motion}
+\label{sec:eom}
+The state and control vectors are
+\[
+\hat{x}=[x,y,z,v_1,v_2,v_3,\theta,\phi,\gamma,p,q,r]^T,\qquad
+u=[N_1,N_2,N_3,N_4]^T.
+\]
+Here $\mathbf{x}=[x,y,z]^T$ is inertial position, $v_b=[v_1,v_2,v_3]^T$ is body-frame velocity, and $\omega=[p,q,r]^T$ is body angular velocity. In particular, $v_b$ is not the inertial derivative $\dot{\mathbf{x}}$. Angles are in radians and angular rates in rad/s.
+
+\subsection{Translational motion}
+\label{sec:positional}
+Let $R=R_I^B$ map inertial vector components to body components. With $c_a=\cos a$ and $s_a=\sin a$,
+\[
+R=\begin{bmatrix}
+c_\gamma c_\phi&s_\gamma c_\phi&-s_\phi\\
+c_\gamma s_\phi s_\theta-s_\gamma c_\theta&s_\gamma s_\phi s_\theta+c_\gamma c_\theta&c_\phi s_\theta\\
+c_\gamma s_\phi c_\theta+s_\gamma s_\theta&s_\gamma s_\phi c_\theta-c_\gamma s_\theta&c_\phi c_\theta
+\end{bmatrix}.
+\]
+The total rotor thrust is $T_\Sigma=\sum_{i=1}^4 T_i$. Gravity acts in the negative inertial $z$ direction, with $g=9.81\,\mathrm{m/s^2}$. The total body-frame force is
+\[
+F_b=[0,0,T_\Sigma]^T+R[0,0,-mg]^T.
+\]
+Applying Newton's second law and the transport theorem yields
+\[
+F_b=m(\dot v_b+\omega\times v_b),\qquad
+\boxed{\dot v_b=F_b/m-\omega\times v_b},\qquad
+\boxed{\dot{\mathbf{x}}=R^T v_b}.
+\]
+The cross-product term accounts for rotation of the body axes. Expanding the position and velocity equations, with $R_{ij}$ denoting the entries of $R$, gives six scalar equations:
+\begin{align*}
+\dot x&=R_{11}v_1+R_{21}v_2+R_{31}v_3, &
+\dot v_1&=g s_\phi-qv_3+rv_2,\\
+\dot y&=R_{12}v_1+R_{22}v_2+R_{32}v_3, &
+\dot v_2&=-g c_\phi s_\theta-rv_1+pv_3,\\
+\dot z&=R_{13}v_1+R_{23}v_2+R_{33}v_3, &
+\dot v_3&=T_\Sigma/m-g c_\phi c_\theta-pv_2+qv_1.
+\end{align*}
+\subsection{Rotational motion}
+\label{sec:rotational}
+The vehicle is approximated as a rigid body with a diagonal inertia tensor $I=\operatorname{diag}(I_{xx},I_{yy},I_{zz})$. This assumes the chosen body axes are principal axes; the approximation must be checked against the final component layout. Euler's rigid-body equation gives
+\[
+I\dot\omega+\omega\times(I\omega)=\tau,
+\qquad \boxed{\dot\omega=I^{-1}[\tau-\omega\times(I\omega)]}.
+\]
+For a nominal X-frame of motor radius $l$, define $a=l/\sqrt 2$ and the motor positions projected onto the body $xy$ plane as $(a,a),(-a,a),(-a,-a),(a,-a)$. Individual thrusts produce lever-arm moments, and the alternating reaction torques in Eq.~\eqref{eq:prop} produce yaw:
+\begin{align*}
+\tau_x&=a(T_1+T_2-T_3-T_4),\\
+\tau_y&=a(-T_1+T_2+T_3-T_4),\\
+\tau_z&=k_qD(T_1-T_2+T_3-T_4).
+\end{align*}
+
+
+\clearpage
+\subsection{Attitude kinematics and final state derivative}
+\label{sec:final_state}
+Body angular velocities are not generally equal to Euler-angle rates. The 3--2--1 kinematic transformation is
+\[
+\begin{bmatrix}\dot\theta\\\dot\phi\\\dot\gamma\end{bmatrix}=
+\underbrace{\begin{bmatrix}
+1&s_\theta\tan\phi&c_\theta\tan\phi\\
+0&c_\theta&-s_\theta\\
+0&s_\theta/c_\phi&c_\theta/c_\phi
+\end{bmatrix}}_{\beta(\theta,\phi)}\begin{bmatrix}p\\q\\r\end{bmatrix}.
+\]
+This representation is valid away from the pitch singularity at $\cos\phi=0$. The remaining six scalar equations are
+\begin{align*}
+\dot\theta&=p+(q s_\theta+r c_\theta)\tan\phi,&
+\dot p&=[\tau_x+(I_{yy}-I_{zz})qr]/I_{xx},\\
+\dot\phi&=q c_\theta-r s_\theta,&
+\dot q&=[\tau_y+(I_{zz}-I_{xx})rp]/I_{yy},\\
+\dot\gamma&=(q s_\theta+r c_\theta)/c_\phi,&
+\dot r&=[\tau_z+(I_{xx}-I_{yy})pq]/I_{zz}.
+\end{align*}
+Together with the six translational equations in Section~\ref{sec:positional}, these specify all twelve states. In compact form,
+\begin{equation}
+\boxed{\dot{\hat{x}}=f(\hat{x},u)=\begin{bmatrix}R^Tv_b\\F_b/m-\omega\times v_b\\\beta\omega\\I^{-1}[\tau-\omega\times(I\omega)]\end{bmatrix}.}
+\label{eq:full}
+\end{equation}
+\section{LQR Controller}
+\label{sec:lqr}
+The LQR controller uses a linearization of Eq.~\eqref{eq:full} about stationary, level hover at zero yaw \cite{gavin2017optimal}. At equilibrium, $4T_h=mg$, so the rotor speed is
+\[
+N_h=60\sqrt{\frac{mg}{4C_T\rho D^4}},\qquad u_{eq}=N_h[1,1,1,1]^T.
+\]
+Using state and input perturbations $\delta x=\hat{x}-\hat{x}_{eq}$ and $\delta u=u-u_{eq}$ gives
+\[
+\delta\dot x=A\delta x+B\delta u,\qquad A=\left.\frac{\partial f}{\partial\hat{x}}\right|_{eq},\quad B=\left.\frac{\partial f}{\partial u}\right|_{eq}.
+\]
+The controller minimizes $J=\int_0^\infty(\delta x^TQ\delta x+\delta u^TR_c\delta u)\,dt$, where $Q$ weights state error and $R_c$ weights rotor-speed deviations. The gain is
+\[
+A^TP+PA-PBR_c^{-1}B^TP+Q=0,\qquad K=R_c^{-1}B^TP.
+\]
+Here $P$ is the stabilizing Riccati solution. The uploaded notebook selects diagonal weights from inverse squared allowed state/input deviations. Its state scales are 0.05 m for position, 0.2 m/s for velocity, $10^\circ$ for roll and pitch, $15^\circ$ for yaw, and $60^\circ$/s for each body rate. The input scale is 4000 RPM per rotor. Angular scales are converted to radians when forming $Q$.
+
+\clearpage
+\subsection{Tracking implementation and numerical verification}
+\label{sec:tracking}
+For a desired state $\hat{x}_d$, the final implementation retains the hover LQR gain but evaluates the position error in the heading-aligned frame and compares velocity in body coordinates:
+\[
+e_x=R_z(-\gamma)(\mathbf{x}-\mathbf{x}_d),\quad e_v=v_b-Rv_{I,d},\quad u=\operatorname{clip}(u_{eq}-Ke,0,N_{\max}).
+\]
+Here $R_z$ is the active rotation about the vertical axis, and $v_{I,d}$ is the desired inertial velocity. The other error components are state minus reference; yaw error is wrapped to $[-\pi,\pi)$. At each 0.01 s control step, rotor commands are held constant while the nonlinear Eq.~\eqref{eq:full} is integrated using fourth-order Runge--Kutta. This preserves the yaw dependence of thrust during the second translation segment. The original hover-linearized propagation was retained only for preliminary development.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l Y l@{}}
+\toprule
+Symbol & Description & Final nominal input\\
+\midrule
+$m$ & Total vehicle mass & 1.4347 kg\\
+$l$ & Horizontal CoM-to-motor radius & 0.25 m\\
+$I_{xx},I_{yy},I_{zz}$ & Diagonal inertias ($\mathrm{kg\,m^2}$) & 0.01662, 0.01719, 0.03089\\
+$D$ & Propeller diameter & 0.254 m\\
+$\rho$ & Air density & 1.225 $\mathrm{kg/m^3}$\\
+$C_T,k_q$ & Estimated propeller coefficients & 0.094, 0.055\\
+$N_{\max}$ & Proposed rotor command limit & 9250 RPM\\
+$N_h$ & Hover command from thrust law & 5140.9 RPM\\
+\bottomrule
+\end{tabularx}
+\captionof{table}{Nominal parameters used in the final nonlinear simulations. Mass and inertia provenance is examined in Section~\ref{sec:cots}.}
+\label{tab:params}
+\end{center}
+At the modeled mass, $mg=14.074$ N and $T_h=3.519$ N per rotor. The steady shaft torque and mechanical power per rotor are
+\[
+Q_h=(0.055)(0.254)(3.519)\approx0.0492~\mathrm{N\,m},\qquad P_{\rm shaft}=Q_h(2\pi N_h/60)\approx26.5~\mathrm{W}.
+\]
+The hover command of 5141 RPM and the maximum simulated command of 5297 RPM are near the manufacturer motor/propeller test operating points (see Section~\ref{sec:cots}). Shaft power is not battery electrical power. The model assumes ideal rotor-speed tracking; transient shaft torque and operation at the proposed 9250 RPM bound are not independently established.
+
+\clearpage
+% RESULTS: target 3--5 pages (including physical feasibility and energy).
+\section{Results}
+\label{sec:results}
+\subsection{Physical Design and COTS Feasibility}
+\label{sec:cots}
+The design is based on the Holybro X500 V2 platform \cite{holybrox500} and a Tattu 4S battery \cite{tattu}. The component masses combine the team's COTS list \cite{cots} with the motor and propeller specification \cite{motor}. They are not measurements of an assembled drone.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}Y r r r@{}}
+\toprule
+Component and selected model & Qty. & Unit (g) & Total (g)\\
+\midrule
+Holybro Pixhawk 6C Mini Model A & 1 & 42.4 & 42.4\\
+Holybro Tekko32 F4 Metal 4-in-1 65A ESC & 1 & 15.8 & 15.8\\
+Holybro PM06 V2 power module & 1 & 24.0 & 24.0\\
+Holybro X500 V2 frame kit, 500 mm wheelbase & 1 & 610.0 & 610.0\\
+Holybro 2216 KV920 motor & 4 & 64.0 & 256.0\\
+Holybro 1045 propeller (10$\times$4.5 in) & 4 & 12.5 & 50.0\\
+Tattu 5200 mAh 4S1P 35C LiPo & 1 & 436.5 & 436.5\\
+\midrule
+Total nominal mass & & & 1434.7\\
+\bottomrule
+\end{tabularx}
+\captionof{table}{Component list and corrected nominal mass budget.}
+\label{tab:cots}
+\end{center}
+The original list totaled 1.5287 kg. Replacing the 80 g motor and 20 g propeller estimates with 64 g and 12.5 g respectively reduces this by 94 g to 1.4347 kg. The frame mass is treated as excluding the separately listed propulsion components. The nominal design is within the required mass range; assembled mass and any omitted wiring or mounting hardware have not been measured.
+
+The center of mass and inertia can be obtained using the component masses $m_j$, component centroid positions $\mathbf{r}_j$, and centroidal inertia tensors $I_j^{(c)}$:
+\[
+ m=\sum_jm_j,\qquad \mathbf{r}_{cm}=\frac{\sum_jm_j\mathbf{r}_j}{m},\qquad \mathbf{d}_j=\mathbf{r}_j-\mathbf{r}_{cm},
+\]
+\[
+ I=\sum_j\left[I_j^{(c)}+m_j\left((\mathbf{d}_j^T\mathbf{d}_j)\mathbb{I}_3-\mathbf{d}_j\mathbf{d}_j^T\right)\right].
+\]
+Here $\mathbb{I}_3$ is the identity. To check the nominal inertias, approximate half the 0.610 kg frame as a centered $144\times144$ mm block with an assumed 100 mm effective vertical extent (including distributed hardware), and half as four uniform radial arms from 0.10 to 0.25 m. Treat the motor/propeller assemblies as point masses at radius 0.25 m and height 0.02 m, the centered electronics as point masses at height 0.03 m, and the $133\times45\times33.5$ mm battery as a box at height $-0.05$ m (long axis along $x_B$). These are assumed positions relative to the frame plane. The estimated CoM is 9.23 mm below that plane. For the frame, $I_{zz,f}=0.305(2\times0.144^2)/12+0.305(0.10^2+0.10\times0.25+0.25^2)/3=0.01097$ kg m$^2$. Adding the motor/propeller contribution $0.306(0.25)^2=0.01913$ kg m$^2$, the battery box inertia and vertical parallel-axis terms gives $(I_{xx},I_{yy},I_{zz})\approx(0.01658,0.01715,0.03081)$ kg m$^2$. This independent simplified layout check is within 0.3\% of the adopted nominal values in Table~\ref{tab:params}; it is not a CAD mass-property calculation. The symmetry assumption neglects products of inertia.
+
+The nominal hover thrust is 358.7 gf per rotor and the steady torque is about 0.049 N m. The manufacturer's 2216 KV920/T1045II test table \cite{motor} lists approximately 309 gf at 4855 RPM and 373 gf at 5301 RPM with torque near 0.05 N m at 16 V. This supports the chosen operating point, but does not establish an exact electrical current at the battery's nominal 14.8 V.
+
+\clearpage
+\subsection{Performance Goals 1 and 2: Hover and circular flight}
+The hover test uses an 8 s ascent followed by 120 s at 1 m. During the hold, mean altitude is 1.0000004 m and maximum altitude error is 0.000171 m (0.171 mm). The horizontal speed is negligible. Rotor commands remain between 5117 and 5165 RPM. This shows stable tracking in the ideal nonlinear plant; comparable hardware accuracy is not assumed.
+
+\begin{center}
+\begin{minipage}[t]{0.49\linewidth}\centering
+\figfile{fig01_hover_altitude.pdf}{1.80in}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}\centering
+\figfile{fig02_circle_trajectory.pdf}{1.80in}
+\end{minipage}
+\captionof{figure}{Nonlinear hover altitude (left) and circular flight path (right).}
+\label{fig:hover_circle}
+\end{center}
+The circle is initialized on the desired trajectory at 1 m altitude, radius 2 m and tangential speed 0.5 m/s. Over 60 s, the mean radius is 2.00948 m and mean horizontal speed is 0.50236 m/s, deviations of 0.47\% from their targets. Maximum radius error is 0.00955 m and maximum altitude error is 0.0000429 m. Rotor commands remain between 5117 and 5164 RPM.
+
+\begin{center}
+\begin{minipage}{0.85\linewidth}\centering
+\figfile{fig03_circle_performance.pdf}{2.65in}
+\end{minipage}
+\captionof{figure}{Circle radius and inertial horizontal speed versus time.}
+\label{fig:circle_performance}
+\end{center}
+The small circular tracking offset is consistent with following a moving reference without exact centripetal-acceleration feedforward. Horizontal speed is computed using inertial velocity $v_I=R^Tv_b$. No rotor command is clipped in either test.
+
+\clearpage
+\subsection{Performance Goal 3: Full flight mission}
+The 39 s mission reference includes takeoff, two smooth 5 m translations (5 s each), two 2 s stops, a 90$^\circ$ left yaw and descent. First ground contact occurs at 38.744 s at $(5.0000,5.0000,0)$ m. The mean inertial horizontal speed of each commanded translation is 1.01633 m/s, 1.63\% above the target. Final yaw is $90.000^\circ$ and the motor commands range from 4980 to 5297 RPM, with no saturation.
+
+\begin{center}
+\begin{minipage}[t]{0.49\linewidth}\centering
+\figfile{fig04_full_mission_trajectory.pdf}{1.85in}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}\centering
+\figfile{fig05_full_mission_position.pdf}{1.85in}
+\end{minipage}
+\captionof{figure}{Mission trajectory (left) and position histories (right), ending at first contact.}
+\label{fig:mission_position}
+\end{center}
+\begin{center}
+\begin{minipage}[t]{0.49\linewidth}\centering
+\figfile{fig06_full_mission_attitude.pdf}{1.65in}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}\centering
+\figfile{fig09_mission_speed_validation.pdf}{2.45in}
+\end{minipage}
+\captionof{figure}{Attitude response (left) and stop/touchdown speed verification (right).}
+\label{fig:mission_attitude}
+\end{center}
+\textbf{Yaw and translation.} After the yaw maneuver, the heading-aligned controller commands the appropriate body tilt for the second inertial translation. The full nonlinear rotation of thrust in Eq.~\eqref{eq:full} is included, unlike the original fixed-yaw linear plant.
+
+\textbf{Stops and touchdown.} During each commanded 2 s hold, peak horizontal speed is 0.1142 m/s as the vehicle brakes. The maximum speed during the last second falls to 0.002872 m/s, and the end speed is $5.15\times10^{-5}$ m/s. To evaluate the first descending zero crossing, interpolate between samples using $\alpha=z_k/(z_k-z_{k+1})$, $t_c=t_k+\alpha(t_{k+1}-t_k)$ and $v_{I,z}(t_c)=v_{I,z,k}+\alpha(v_{I,z,k+1}-v_{I,z,k})$. The speed at contact is 0.003110 m/s, below the 0.01 m/s limit. No ground-contact dynamics are modeled; the figures stop at first contact, rather than showing the unphysical below-ground continuation.
+
+\clearpage
+\subsection{Power and Battery Endurance Validation}
+\label{sec:power}
+The selected 4S battery has nominal voltage 14.8 V and capacity 5.2 Ah. Reserving 20\% of nominal energy gives
+\[
+E_{\rm nominal}=14.8(5.2)=76.96\ \mathrm{Wh},\qquad E_{\rm usable}=0.8E_{\rm nominal}=61.57\ \mathrm{Wh}.
+\]
+The reported X500 V2 endurance of about 18 min with a 5000 mAh battery \cite{holybrox500} provides an approximate whole-aircraft reference current $I_{h,\rm ref}=5/(18/60)=16.67$ A and power $P_{h,\rm ref}=14.8 I_{h,\rm ref}\approx246.7$ W. This uses the nominal reference capacity rather than a measured discharge curve. Since fixed-propeller shaft power approximately scales with the cube of speed, the electrical power estimate is
+\[
+P(t)=\frac{P_{h,\rm ref}}4\sum_{i=1}^4\left(\frac{N_i(t)}{N_h}\right)^3,
+\qquad E=\frac1{3600}\int P(t)\,dt.
+\]
+This assumes roughly constant conversion efficiency and scales the whole-aircraft reference power with rotor speed. It is an endurance estimate, not a motor/ESC or battery discharge model.
+\begin{center}
+\begin{minipage}{0.82\linewidth}\centering
+\figfile{fig08_power_endurance.pdf}{2.15in}
+\end{minipage}
+\captionof{figure}{Estimated electrical energy for the three nonlinear tests and their sum.}
+\label{fig:power_endurance}
+\end{center}
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Estimated energy metric & Value\\
+\midrule
+Test 1 (128 s including ascent) & 8.77 Wh\\
+Test 2 (60 s) & 4.11 Wh\\
+Test 3 (39 s) & 2.68 Wh\\
+All three tests combined & 15.56 Wh\\
+Remaining usable energy & 46.01 Wh\\
+Usable budget consumed & 25.3\%\\
+Estimated peak current & 16.90 A\\
+Estimated usable hover endurance & 14.98 min\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Endurance estimates using the final bounded rotor histories.}
+\label{tab:energy}
+\end{center}
+The battery's nominal 35C rating corresponds to 182 A, above the estimated peak current of 16.90 A. The three tests together use 15.56 Wh, or 25.3\% of usable energy. The energy estimate includes the entire scheduled mission as a conservative approximation, including the short continuation after touchdown. The reference-power scaling does not independently verify motor/ESC, wiring, voltage sag, auxiliary loads or temperature effects. The estimated energy budget supports ER3, rather than demonstrating physical battery endurance.
+
+\clearpage
+\subsection{Requirements Summary and Limitations}
+\label{sec:requirements}
+The following summary uses the nonlinear simulation results and nominal COTS model. Pass judgments for flight goals reflect the reported tracking accuracy; the specification does not provide numerical tracking-error tolerances for the circle or translation speed.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l l Y@{}}
+\toprule
+Requirement & Status & Evidence or remaining check\\
+\midrule
+ER1: 6 DOF & Met in model & Twelve-state nonlinear dynamics, gravity and four-rotor thrust.\\
+ER2: Rotor control & Met in model & Four bounded rotor RPM inputs, no saturation and plausible shaft loads.\\
+ER3: Power supply & Estimated pass & 15.56 Wh estimated versus 61.57 Wh usable.\\
+ER4: Realistic inputs & Supported & 1.4347 kg nominal COTS mass and estimated inertias; motor test comparison.\\
+PG1: Hover & Met in simulation & 120 s hold, mean altitude 1.0000004 m.\\
+PG2: Circle & Close tracking & 60 s, 2.00948 m mean radius and 0.50236 m/s speed.\\
+PG3: Full mission & Met in simulation & 5 m legs, 90$^\circ$ yaw, near-stationary stops; contact speed 0.003110 m/s.\\
+
+\bottomrule
+\end{tabularx}
+\captionof{table}{Final nominal model and simulated performance assessment.}
+\label{tab:requirements}
+\end{center}
+The nonlinear LQR simulation demonstrates close tracking across all three maneuvers, including the heading change, braking stops and first-contact landing speed. The estimated battery margin is substantial. The main remaining uncertainty is physical implementation: component placement and inertia are approximate, actuator response is ideal, and the endurance estimate uses manufacturer reference power rather than measured electrical data. No hardware flight test is claimed.
+
+\section{Team Contributions}
+Ahmed Khan led the modeling software, dynamical-system derivation and LQR design, and wrote the main reference-frame and equation-of-motion material.
+
+Collin Parkin identified commercial off-the-shelf components, assisted with the equations of motion and contributed to the thrust-model section.
+
+Ryan Lim contributed to report revisions, the mathematical model and physical feasibility discussion, assisted with battery endurance analysis and reviewed technical accuracy.
+
+Sidhant Jha performed performance validation, revised the physical parameter estimates and nonlinear tracking implementation, calculated the estimated energy budget, generated the results and figures, and assembled and revised the report.
+% Team members should confirm the contribution statements before submission.
+
+\clearpage
+\begin{thebibliography}{9}
+\raggedright
+\bibitem{gavin2017optimal} Henri P. Gavin. \textit{Optimal Control and the Linear Quadratic Regulator}. CEE 648, Duke University, Fall 2017.
+\bibitem{holybrox500} Holybro. \textit{PX4 Development Kit -- X500 V2}. \url{https://holybro.com/products/px4-development-kit-x500-v2}.
+\bibitem{tattu} Tattu. \textit{5200mAh 14.8V 35C 4S1P LiPo Battery Pack}. \url{https://genstattu.com/tattu-5200mah-14-8v-35c-4s1p-lipo-battery-pack-with-xt60-plug.html}.
+\bibitem{apcprop} APC Propellers. \textit{Propeller Performance Data}. \url{https://www.apcprop.com/technical-information/performance-data/}.
+\bibitem{motor} Holybro. \textit{X500 motor and propeller specification}. \url{https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632}.
+\bibitem{cots} Team 03. \textit{COTSpartsList.xlsx}, component selection and mass estimates, November 2026. Available in the project repository.
+\end{thebibliography}
+\end{document}
